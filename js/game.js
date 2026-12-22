@@ -93,6 +93,19 @@ function over(why) {
   $('newbest').hidden = !nb; show();
 }
 
+// 弹道预测：按真实速度逐步推演，连移动中的星球也算进去，所以画出来的就是实际会飞的路线
+function predict() {
+  const p = S.p; if (S.mode !== 'play') return null;
+  const [dx, dy] = S.dir, skip = p.on >= 0 ? p.on : p.left, h = 1 / 120; let x = p.x, y = p.y;
+  const cand = S.planets.filter((q, i) => i !== skip && !q.dead && Math.abs(q.y - p.y) < 1000);
+  for (let t = p.on < 0 ? S.fly : 0, k = 1; t < 2.6; t += h, k++) {
+    x += dx * SPEED * h; y += dy * SPEED * h;
+    for (const q of cand) { const qx = q.mx ? q.bx + Math.sin((S.t + k * h) * .9 + q.ph) * q.mx : q.x; if ((x - qx) ** 2 + (y - q.y) ** 2 < (q.R + 12) ** 2) return { x, y, hit: q, hx: qx } }
+    if (x < -34 || x > VW + 34 || y > S.cam + 300 || y < S.cam - 820) break;
+  }
+  return { x, y, hit: null };
+}
+
 // ---------- 模拟 ----------
 function update(dt) {
   S.t += dt; const p = S.p;
@@ -150,7 +163,7 @@ function loop(t) {
   if (g) { update(g / 2); update(g / 2) }                 // 两个子步，快速碎片不会穿模
   if (S.mode === 'over') { overWait -= r; if (overWait <= 0 && $('over').hidden) $('over').hidden = false }
   const i = S.mode === 'play' ? clamp(.28 + S.combo / 42, 0, 1) : S.mode === 'ready' ? .1 : .05;
-  Snd.intensity(i); FX.frame(S, r, g, S.mode === 'play' ? clamp(S.combo / 45, 0, 1) : 0, Snd.beat()); hud(r);
+  Snd.intensity(i); FX.frame(S, r, g, S.mode === 'play' ? clamp(S.combo / 45, 0, 1) : 0, Snd.beat(), predict()); hud(r);
 }
 
 // ---------- 输入 ----------
