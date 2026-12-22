@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>彗星跳跃</title>
-<meta name="claude:search" content="一个单键网页小游戏：小彗星绕着星球旋转，点击屏幕或按空格让它沿切线脱离轨道，飞向上方的下一颗星球并被引力捕获。沿途收集星尘加分，飞出画面就结束。深青色夜空与彩色插画星球，属于轨道跳跃类休闲游戏。">
+<meta name="claude:search" content="一个单键网页小游戏：小彗星绕着星球旋转，点击屏幕或按空格让它沿切线脱离轨道，飞向上方的下一颗星球并被引力捕获。沿途收集星尘加分，飞出画面就结束。深青色夜空中漂浮着有光照、会自转的 3D 星球，有的带立体星环，属于轨道跳跃类休闲游戏。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&family=Noto+Sans+SC:wght@400;700&display=swap" rel="stylesheet">
@@ -40,6 +40,8 @@ button:active{transform:translateY(1px)}
 </header>
 <main>
   <div id="frame">
+    <canvas id="bg"></canvas>
+    <canvas id="gl"></canvas>
     <canvas id="cv"></canvas>
     <div id="score" hidden>0</div>
     <div class="ov" id="start">
@@ -60,10 +62,12 @@ button:active{transform:translateY(1px)}
     </div>
   </div>
 </main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 {
 const $=i=>document.getElementById(i);
-const cv=$('cv'),g=cv.getContext('2d'),fr=$('frame');
+const cv=$('cv'),bg=$('bg'),fr=$('frame'),gf=cv.getContext('2d'),gb=bg.getContext('2d');
+let g=gf,R3=null;
 const VW=400,TAU=Math.PI*2,SPEED=340,KEY='comet-hop-best';
 const PAL=[['#ff8a65','#b8492f'],['#f2c76e','#a97c22'],['#7fd6c2','#2f8775'],['#9cc0ff','#4566b5'],['#f4a7c0','#a9506f'],['#ece5d2','#9a9077']];
 const rnd=(a,b)=>a+Math.random()*(b-a);
@@ -78,9 +82,66 @@ function size(){
   const w=fr.clientWidth,h=fr.clientHeight;
   if(!w||!h)return;
   dpr=Math.min(devicePixelRatio||1,2);
-  cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);
   sc=w/VW;VH=h/sc;
-  g.setTransform(dpr*sc,0,0,dpr*sc,0,0);
+  for(const [c,x] of [[cv,gf],[bg,gb]]){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);x.setTransform(dpr*sc,0,0,dpr*sc,0,0)}
+  if(R3){R3.r.setPixelRatio(dpr);R3.r.setSize(w,h,false);Object.assign(R3.cam,{left:0,right:VW,top:0,bottom:-VH});R3.cam.updateProjectionMatrix()}
+}
+
+// 3D planets (Three.js); falls back to 2D drawing if WebGL or the library is unavailable
+function init3D(){
+  if(!window.THREE)return;
+  try{
+    const T=THREE,r=new T.WebGLRenderer({canvas:$('gl'),alpha:true,antialias:true});
+    r.setClearColor(0,0);r.outputEncoding=T.sRGBEncoding;
+    const scene=new T.Scene(),cam=new T.OrthographicCamera(0,VW,0,-700,-400,400);
+    scene.add(new T.HemisphereLight(0xd8f3ee,0x0a2a2e,.6));
+    const sun=new T.DirectionalLight(0xfff2dc,1.35);sun.position.set(-1,1.15,1.4);scene.add(sun);
+    const rc=document.createElement('canvas');rc.width=rc.height=256;
+    const x=rc.getContext('2d');
+    for(let i=0;i<40;i++){const rr=128*(1.32+i*.0135)/1.9;x.strokeStyle=`rgba(246,220,160,${.25+.6*Math.abs(Math.sin(i*1.7))})`;x.lineWidth=3;x.beginPath();x.arc(128,128,rr,0,TAU);x.stroke()}
+    const rt=new T.CanvasTexture(rc);rt.encoding=T.sRGBEncoding;
+    R3={T,r,scene,cam,meshes:new Map(),mats:{},
+      geo:new T.SphereGeometry(1,40,28),
+      ring:new T.RingGeometry(1.32,1.9,72,1),
+      ringMat:new T.MeshStandardMaterial({map:rt,transparent:true,side:T.DoubleSide,roughness:.9,depthWrite:false})};
+  }catch(e){R3=null}
+}
+function mat(c,k){
+  const key=c+'-'+k;if(R3.mats[key])return R3.mats[key];
+  const [a,s]=PAL[c],tc=document.createElement('canvas');tc.width=256;tc.height=128;
+  const x=tc.getContext('2d');let h=(c+1)*977+k*131;const R=()=>(h=h*16807%2147483647)/2147483647;
+  x.fillStyle=a;x.fillRect(0,0,256,128);
+  if(k===0){
+    for(let i=0;i<28;i++){const px=R()*256,py=18+R()*92,r=3+R()*11;
+      x.fillStyle=s;x.globalAlpha=.5;x.beginPath();x.ellipse(px,py,r,r*.85,0,0,TAU);x.fill();
+      x.fillStyle=a;x.globalAlpha=.6;x.beginPath();x.ellipse(px+r*.18,py+r*.15,r*.72,r*.6,0,0,TAU);x.fill()}
+  }else{
+    for(let y=0;y<128;y+=3){x.fillStyle=s;x.globalAlpha=(.5+.5*Math.sin(y*.17+R()*.8))*.42;x.fillRect(0,y,256,3)}
+    if(k===1){x.globalAlpha=.65;x.fillStyle=s;x.beginPath();x.ellipse(90,76,20,8,0,0,TAU);x.fill();x.fillStyle=a;x.globalAlpha=.5;x.beginPath();x.ellipse(92,75,11,4,0,0,TAU);x.fill()}
+  }
+  x.globalAlpha=1;
+  const t=new R3.T.CanvasTexture(tc);t.encoding=R3.T.sRGBEncoding;t.wrapS=R3.T.RepeatWrapping;
+  return R3.mats[key]=new R3.T.MeshStandardMaterial({map:t,roughness:.88,metalness:0});
+}
+function mesh(q){
+  const T=R3.T,grp=new T.Group(),tilt=new T.Group(),ball=new T.Mesh(R3.geo,mat(q.c,q.k));
+  tilt.rotation.x=.38;tilt.rotation.z=((q.seed%100)/100-.5)*.8;
+  ball.rotation.y=q.seed%7;tilt.add(ball);
+  if(q.k===2){const rg=new T.Mesh(R3.ring,R3.ringMat);rg.rotation.x=-Math.PI/2+.1;tilt.add(rg)}
+  grp.add(tilt);grp.scale.setScalar(q.r);
+  grp.userData={ball,spin:(.3+(q.seed%5)*.08)*Math.sign(q.w)};
+  R3.scene.add(grp);return grp;
+}
+function clear3D(){if(!R3)return;for(const m of R3.meshes.values())R3.scene.remove(m);R3.meshes.clear()}
+function draw3D(dt){
+  const {meshes}=R3;
+  S.planets.forEach((q,i)=>{
+    const y=q.y-S.cam,vis=y>-140&&y<VH+140;let m=meshes.get(i);
+    if(!m){if(!vis)return;m=mesh(q);meshes.set(i,m)}
+    if(y>VH+400){R3.scene.remove(m);meshes.delete(i);return}
+    m.visible=vis;m.position.set(q.x,-y,0);m.userData.ball.rotation.y+=m.userData.spin*dt;
+  });
+  R3.r.render(R3.scene,R3.cam);
 }
 const ro=new ResizeObserver(size);ro.observe(fr);
 
@@ -102,7 +163,7 @@ function fresh(){
   addPlanet(VW/2,0,36,0);S.planets[0].w=1.6;
   S.cam=-VH*.64;
   trail.length=0;parts.length=0;pops.length=0;
-  fill();
+  clear3D();fill();
 }
 
 function burst(x,y,c,n){for(let i=0;i<n;i++){const a=rnd(0,TAU),v=rnd(40,140);parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:rnd(.4,.8),c})}}
@@ -178,10 +239,16 @@ function dir(){
   const m=Math.hypot(p.vx,p.vy)||1;return[p.vx/m,p.vy/m];
 }
 function ring(q,y,a0,a1){g.strokeStyle='#f6dca0';g.lineWidth=3.5;g.beginPath();g.ellipse(q.x,y,q.r*1.75,q.r*.42,-.35,a0,a1);g.stroke()}
-function planet(q,cur){
-  const [c,s]=PAL[q.c],x=q.x,y=q.y-S.cam,r=q.r;
+function orbit(q,cur){
+  const x=q.x,y=q.y-S.cam,r=q.r;
   g.lineWidth=cur?2:1.5;g.strokeStyle=cur?'rgba(255,122,89,.75)':'rgba(246,240,226,.18)';
   g.setLineDash(cur?[]:[3,7]);g.beginPath();g.arc(x,y,q.R,0,TAU);g.stroke();g.setLineDash([]);
+  const h=g.createRadialGradient(x,y,r*.8,x,y,r*1.55);
+  h.addColorStop(0,PAL[q.c][0]+'55');h.addColorStop(1,PAL[q.c][0]+'00');
+  g.fillStyle=h;circle(x,y,r*1.55);
+}
+function planet(q){
+  const [c,s]=PAL[q.c],x=q.x,y=q.y-S.cam,r=q.r;
   if(q.k===2)ring(q,y,Math.PI,TAU);
   g.fillStyle=s;circle(x,y,r);
   g.save();g.beginPath();g.arc(x,y,r,0,TAU);g.clip();
@@ -194,8 +261,9 @@ function planet(q,cur){
   g.strokeStyle='rgba(255,255,255,.6)';g.lineWidth=2;g.beginPath();g.arc(x,y,r-2.5,Math.PI*1.05,Math.PI*1.55);g.stroke();
   if(q.k===2)ring(q,y,0,Math.PI);
 }
-function draw(){
+function draw(dt){
   const cam=S.cam,H=VH,tw=!rm.matches;
+  g=gb;
   const gr=g.createLinearGradient(0,0,0,H);gr.addColorStop(0,'#05262a');gr.addColorStop(1,'#10494b');
   g.fillStyle=gr;g.fillRect(0,0,VW,H);
   for(const f of far){const y=((f.y-cam*.08)%2100+2100)%2100-300;g.globalAlpha=.09;g.fillStyle=PAL[f.c][0];circle(f.x,y,f.r);g.globalAlpha=1}
@@ -203,7 +271,9 @@ function draw(){
   for(const s of stars){const y=((s.y-cam*s.f)%1600+1600)%1600-100;if(y>H+4)continue;g.globalAlpha=tw?.35+.45*(.5+.5*Math.sin(S.t*2+s.p)):.6;g.fillRect(s.x,y,s.s,s.s)}
   g.globalAlpha=1;
   const p=S.p,cur=p.on;
-  S.planets.forEach((q,i)=>{const y=q.y-cam;if(y>-120&&y<H+120)planet(q,i===cur)});
+  S.planets.forEach((q,i)=>{const y=q.y-cam;if(y>-120&&y<H+120){orbit(q,i===cur);if(!R3)planet(q)}});
+  if(R3)draw3D(dt);
+  g=gf;g.clearRect(0,0,VW,H);
   g.fillStyle='#f6d27a';
   for(const d of S.dusts){const y=d.y-cam;if(y>-20&&y<H+20)spark(d.x,y+(tw?Math.sin(S.t*3+d.x)*3:0),9,tw?S.t*1.5:0)}
   const [dx,dy]=dir(),x=p.x,y=p.y-cam;
@@ -222,7 +292,7 @@ function draw(){
 }
 function loop(now){
   const dt=Math.min(.033,(now-(last||now))/1000);last=now;
-  if(!document.hidden){update(dt);draw()}
+  if(!document.hidden){update(dt);draw(dt)}
   requestAnimationFrame(loop);
 }
 
@@ -239,7 +309,7 @@ document.addEventListener('visibilitychange',()=>{last=0});
 const hot=window.claude?.hot;
 hot?.snapshot?.(()=>({S,best}));
 function start(d){
-  size();
+  init3D();size();
   if(d&&d.S&&d.S.planets&&d.S.planets.length){S=d.S;if(d.best>best)best=d.best}else fresh();
   setScore();show();requestAnimationFrame(loop);
 }
